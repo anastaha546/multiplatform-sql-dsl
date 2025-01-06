@@ -1,4 +1,4 @@
-README: SQL DSL Generator with Xtext/Xtend
+SQL DSL Generator with Xtext/Xtend
 
 📜  Overview: 
 
