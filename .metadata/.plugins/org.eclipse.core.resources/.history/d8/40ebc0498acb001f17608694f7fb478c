@@ -1,0 +1,120 @@
+package org.xtext.example.dbschema.generator
+
+import org.eclipse.emf.ecore.resource.Resource
+import org.eclipse.xtext.generator.AbstractGenerator
+import org.eclipse.xtext.generator.IFileSystemAccess2
+import org.eclipse.xtext.generator.IGeneratorContext
+import org.xtext.example.dbschema.dbschema.*
+import java.util.ArrayList
+
+
+package org.xtext.example.dbschema.generator
+
+import org.eclipse.xtext.generator.IFileSystemAccess2
+import org.xtext.example.dbschema.dbschema.*
+
+class SchemaVisualizationGenerator {
+    def void generate(DatabaseSchema schema, IFileSystemAccess2 fsa) {
+        // Get visualization settings
+        val visualization = schema.elements.filter(SchemaVisualization).head
+        
+        // Generate Mermaid diagram with settings
+        generateMermaidDiagram(schema, visualization, fsa)
+        
+        // Generate relationship documentation
+        generateRelationshipDocs(schema, fsa)
+    }
+
+    def private generateMermaidDiagram(DatabaseSchema schema, SchemaVisualization viz, IFileSystemAccess2 fsa) {
+        val content = '''
+            erDiagram
+                %% Direction: «IF viz !== null && viz.layout !== null»«viz.layout»«ELSE»TB«ENDIF»
+                
+                %% Tables and their columns
+                «FOR table : schema.elements.filter(Table)»
+                    «generateTableDefinition(table, viz)»
+                «ENDFOR»
+                
+                %% Relationships between tables
+                «FOR table : schema.elements.filter(Table)»
+                    «generateTableRelationships(table)»
+                «ENDFOR»
+        '''
+        
+        fsa.generateFile(schema.name + "_diagram.mmd", content)
+    }
+
+    def private generateTableDefinition(Table table, SchemaVisualization viz) '''
+        «table.name» {
+            «FOR column : table.columns»
+                «IF viz === null || viz.showDataTypes»«getERDDataType(column)» «ENDIF»«column.name»«getColumnAttributes(column)»
+            «ENDFOR»
+        }
+    '''
+
+    def private getColumnAttributes(Column column) {
+        val attributes = newArrayList
+        
+        if (column.constraints.exists[it instanceof PrimaryKey]) {
+            attributes.add("PK")
+        }
+        if (column.constraints.exists[it instanceof ForeignKey]) {
+            attributes.add("FK")
+        }
+        if (column.constraints.exists[notNull !== null]) {
+            attributes.add("NOT_NULL")
+        }
+        
+        if (!attributes.empty) 
+            " " + attributes.join(" ")
+        else 
+            ""
+    }
+
+    def private generateTableRelationships(Table table) '''
+        «FOR constraint : table.constraints.filter(ForeignKey)»
+            «table.name» ||--o{ «constraint.table.name» : "«getRelationshipLabel(constraint)»"
+        «ENDFOR»
+    '''
+
+    def private getRelationshipLabel(ForeignKey fk) {
+        val label = new StringBuilder
+        label.append(fk.column.name)
+        
+        if (fk.onDelete !== null) {
+            label.append(" (ON DELETE ").append(fk.onDelete).append(")")
+        }
+        if (fk.onUpdate !== null) {
+            label.append(" (ON UPDATE ").append(fk.onUpdate).append(")")
+        }
+        
+        return label.toString
+    }
+
+    def private getERDDataType(Column column) {
+        switch (column.type) {
+            case column.type instanceof SimpleType: mapSimpleType(column.type as SimpleType)
+            case column.type instanceof SizedType: mapSizedType(column.type as SizedType)
+            default: "unknown"
+        }
+    }
+
+    def private mapSimpleType(SimpleType type) {
+        switch (type.type) {
+            case 'INTEGER': 'int'
+            case 'BOOL': 'bool'
+            case 'DATE': 'date'
+            case 'TIMESTAMP': 'timestamp'
+            case 'TEXT': 'string'
+            default: 'string'
+        }
+    }
+
+    def private mapSizedType(SizedType type) {
+        switch (type.type) {
+            case 'VARCHAR': 'string'
+            case 'DECIMAL': 'decimal'
+            default: 'string'
+        }
+    }
+}

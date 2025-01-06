@@ -1,0 +1,112 @@
+// Add these methods for MySQL ALTER:
+
+def generateMySQLAlter(TableAlter alter) '''
+   ALTER TABLE `«alter.table.name»`
+   «FOR mod : alter.modifications SEPARATOR ','»
+       «generateMySQLTableModification(mod)»
+   «ENDFOR»;
+'''
+
+def dispatch generateMySQLTableModification(AddColumnModification mod) '''
+   ADD COLUMN `«mod.column.name»` «getMySQLDataType(mod.column)» «getMySQLConstraints(mod.column)»
+'''
+
+def dispatch generateMySQLTableModification(DropColumnModification mod) '''
+   DROP COLUMN `«mod.name»`
+'''
+
+def dispatch generateMySQLTableModification(ModifyColumnModification mod) '''
+   MODIFY COLUMN `«mod.column.name»` «getMySQLDataType(mod.column)» «getMySQLConstraints(mod.column)»
+'''
+
+def dispatch generateMySQLTableModification(RenameColumnModification mod) '''
+   RENAME COLUMN `«mod.oldName»` TO `«mod.newName»`
+'''
+
+def dispatch generateMySQLTableModification(AddConstraintModification mod) '''
+   ADD «generateMySQLConstraint(mod.constraint)»
+'''
+
+def dispatch generateMySQLTableModification(DropConstraintModification mod) '''
+   DROP «getMySQLConstraintType(mod.constraint)»
+'''
+
+def dispatch generateMySQLTableModification(ModifyConstraintModification mod) '''
+   MODIFY «generateMySQLConstraint(mod.constraint)»
+'''
+
+// Add these methods for PostgreSQL ALTER:
+
+def generatePostgreSQLAlter(TableAlter alter) '''
+   ALTER TABLE "«alter.table.name»"
+   «FOR mod : alter.modifications SEPARATOR ','»
+       «generatePostgreSQLTableModification(mod)»
+   «ENDFOR»;
+'''
+
+def dispatch generatePostgreSQLTableModification(AddColumnModification mod) '''
+   ADD COLUMN "«mod.column.name»" «getPostgreSQLDataType(mod.column)» «getPostgreSQLConstraints(mod.column)»
+'''
+
+def dispatch generatePostgreSQLTableModification(DropColumnModification mod) '''
+   DROP COLUMN "«mod.name»"
+'''
+
+def dispatch generatePostgreSQLTableModification(ModifyColumnModification mod) '''
+   ALTER COLUMN "«mod.column.name»" TYPE «getPostgreSQLDataType(mod.column)»,
+   ALTER COLUMN "«mod.column.name»" SET «getPostgreSQLConstraints(mod.column)»
+'''
+
+def dispatch generatePostgreSQLTableModification(RenameColumnModification mod) '''
+   RENAME COLUMN "«mod.oldName»" TO "«mod.newName»"
+'''
+
+def dispatch generatePostgreSQLTableModification(AddConstraintModification mod) '''
+   ADD «generatePostgreSQLConstraint(mod.constraint)»
+'''
+
+def dispatch generatePostgreSQLTableModification(DropConstraintModification mod) '''
+   DROP «getPostgreSQLConstraintType(mod.constraint)»
+'''
+
+def dispatch generatePostgreSQLTableModification(ModifyConstraintModification mod) '''
+   DROP «getPostgreSQLConstraintType(mod.constraint)»,
+   ADD «generatePostgreSQLConstraint(mod.constraint)»
+'''
+
+// Add these methods for Oracle ALTER:
+
+def generateOracleAlter(TableAlter alter) '''
+   ALTER TABLE "«alter.table.name»"
+   «FOR mod : alter.modifications SEPARATOR ','»
+       «generateOracleTableModification(mod)»
+   «ENDFOR»;
+'''
+
+def dispatch generateOracleTableModification(AddColumnModification mod) '''
+   ADD ("«mod.column.name»" «getOracleDataType(mod.column)» «getOracleConstraints(mod.column)»)
+'''
+
+def dispatch generateOracleTableModification(DropColumnModification mod) '''
+   DROP ("«mod.name»")
+'''
+
+def dispatch generateOracleTableModification(ModifyColumnModification mod) '''
+   MODIFY ("«mod.column.name»" «getOracleDataType(mod.column)» «getOracleConstraints(mod.column)»)
+'''
+
+def dispatch generateOracleTableModification(RenameColumnModification mod) '''
+   RENAME COLUMN "«mod.oldName»" TO "«mod.newName»"
+'''
+
+def dispatch generateOracleTableModification(AddConstraintModification mod) '''
+   ADD «generateOracleConstraint(mod.constraint)»
+'''
+
+def dispatch generateOracleTableModification(DropConstraintModification mod) '''
+   DROP «getOracleConstraintType(mod.constraint)»
+'''
+
+def dispatch generateOracleTableModification(ModifyConstraintModification mod) '''
+   MODIFY «generateOracleConstraint(mod.constraint)»
+'''

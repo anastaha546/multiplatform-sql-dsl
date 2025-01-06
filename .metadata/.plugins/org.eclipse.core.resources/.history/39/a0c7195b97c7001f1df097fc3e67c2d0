@@ -1,0 +1,72 @@
+DatabaseSchema:
+    'database' name=ID '{'
+        elements+=SchemaElement*
+    '}';
+
+SchemaElement:
+    Table | View | TableAlter;
+
+Table:
+    'table' name=ID '{'
+        columns+=Column*
+        constraints+=TableConstraint*
+    '}';
+
+Column:
+    'column' name=ID type=ColumnType constraints+=ColumnConstraint*;
+
+ColumnType:
+    SimpleType | SizedType;
+
+SimpleType:
+    'type' name=('INTEGER' | 'BOOL' | 'DATE' | 'TIMESTAMP' | 'TEXT');
+
+SizedType:
+    'type' name=('VARCHAR' | 'DECIMAL') '(' size=INT (',' precision=INT)? ')';
+
+ColumnConstraint:
+    NotNullConstraint | AutoIncrementConstraint | DefaultConstraint;
+
+NotNullConstraint:
+    'notNull';
+
+AutoIncrementConstraint:
+    'autoIncrement';
+
+DefaultConstraint:
+    'default' value=STRING;
+
+TableConstraint:
+    PrimaryKey | ForeignKey | UniqueConstraint;
+
+PrimaryKey:
+    'primaryKey' column=[Column];
+
+ForeignKey:
+    'foreignKey' column=[Column] 'references' table=[Table] '(' refColumn=[Column] ')';
+
+UniqueConstraint:
+    'unique' column=[Column];
+
+View:
+    'view' name=ID ('materialized' isMaterialized?='YES')? 'as' query=STRING;
+
+TableAlter:
+    'alterTable' table=[Table] '{'
+        modifications+=Modification*
+    '}';
+
+Modification:
+    AddColumnModification | RenameColumnModification | ModifyColumnModification | DropColumnModification;
+
+AddColumnModification:
+    'addColumn' column=Column;
+
+RenameColumnModification:
+    'renameColumn' oldName=ID 'to' newName=ID column=Column;
+
+ModifyColumnModification:
+    'modifyColumn' column=Column;
+
+DropColumnModification:
+    'dropColumn' column=[Column];

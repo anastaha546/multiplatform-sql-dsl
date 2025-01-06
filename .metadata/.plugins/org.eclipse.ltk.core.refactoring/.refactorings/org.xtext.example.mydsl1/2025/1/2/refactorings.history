@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<session version="1.0">
+<refactoring comment="Copy element &apos;GenerateMyDsl.mwe2&apos; to &apos;org.xtext.example.mydsl/src/org.xtext.example.dbschema&apos;&#x0D;&#x0A;- Original project: &apos;org.xtext.example.mydsl1&apos;&#x0D;&#x0A;- Destination element: &apos;org.xtext.example.mydsl/src/org.xtext.example.dbschema&apos;&#x0D;&#x0A;- Original element: &apos;GenerateMyDsl.mwe2&apos;" description="Copy file" destination="=org.xtext.example.mydsl/src&lt;org.xtext.example.dbschema" element1="src/org/xtext/example/mydsl1/GenerateMyDsl.mwe2" files="1" flags="589830" folders="0" id="org.eclipse.jdt.ui.copy" policy="org.eclipse.jdt.ui.copyResources" stamp="1736112860142" units="0" version="1.0"/>
+</session>

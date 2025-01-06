@@ -1,0 +1,549 @@
+package org.xtext.example.dbschema.generator
+
+import org.eclipse.emf.ecore.resource.Resource
+import org.eclipse.xtext.generator.AbstractGenerator
+import org.eclipse.xtext.generator.IFileSystemAccess2
+import org.eclipse.xtext.generator.IGeneratorContext
+import org.xtext.example.dbschema.dbschema.*
+import java.util.Set
+import java.util.HashSet
+
+class DBSchemaGenGenerator extends AbstractGenerator {
+
+    override void doGenerate(Resource resource, IFileSystemAccess2 fsa, IGeneratorContext context) {
+        val schema = resource.allContents.filter(DatabaseSchema).next
+        generateSQL(schema, fsa)
+        generateDocs(schema, fsa)
+    }
+	// main method to generate sql code from a Data base schema object
+    def generateSQL(DatabaseSchema schema, IFileSystemAccess2 fsa) {
+        switch (schema.config?.target) {
+            case MYSQL: generateMySQL(schema, fsa)
+            case POSTGRESQL: generatePostgreSQL(schema, fsa)
+            case ORACLE: generateOracle(schema, fsa)
+        }
+    }
+	// MYSQL generation logic
+    def generateMySQL(DatabaseSchema schema, IFileSystemAccess2 fsa) {
+    fsa.generateFile(schema.name + "_mysql.sql", '''
+    CREATE DATABASE IF NOT EXISTS `«schema.name»` 
+    CHARACTER SET utf8mb4 
+    COLLATE utf8mb4_unicode_ci;
+    USE `«schema.name»`;
+    
+    SET FOREIGN_KEY_CHECKS=0;
+    SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";
+    
+    «FOR table : schema.elements.filter(Table)»
+        «generateMySQLTable(table)»
+    «ENDFOR»
+    
+    «FOR view : schema.elements.filter(View)»
+        «generateMySQLView(view)»
+    «ENDFOR»
+    
+    
+   	«FOR alter : schema.elements.filter(TableAlter)»
+   	       «generateMySQLAlter(alter)»
+   	«ENDFOR»
+    
+    SET FOREIGN_KEY_CHECKS=1;
+    ''')
+    
+}
+
+def generateMySQLTable(Table table) '''
+    DROP TABLE IF EXISTS `«table.name»`;
+    CREATE TABLE `«table.name»` (
+        «FOR column : table.columns SEPARATOR ','»
+            «generateMySQLColumn(column)»
+        «ENDFOR»
+        «IF !table.constraints.empty»,
+            «FOR constraint : table.constraints SEPARATOR ','»
+                «generateMySQLConstraint(constraint)»
+            «ENDFOR»
+        «ENDIF»
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+'''
+
+def generateMySQLColumn(Column column) '''
+    `«column.name»` «getMySQLDataType(column)» «getMySQLConstraints(column)»
+'''
+
+def getMySQLDataType(Column column) {
+    if (column.type instanceof SimpleType) {
+        switch((column.type as SimpleType).type) {
+            case 'INTEGER': 'INT'
+            case 'BOOL': 'TINYINT(1)'
+            case 'DATE': 'DATE'
+            case 'TIMESTAMP': 'TIMESTAMP'
+            case 'TEXT': 'LONGTEXT'
+            default: 'VARCHAR(255)'
+        }
+    } else if (column.type instanceof SizedType) {
+        val sizedType = column.type as SizedType
+        switch(sizedType.type) {
+            case 'VARCHAR': '''VARCHAR(«sizedType.size»)'''
+            case 'DECIMAL': '''DECIMAL(«sizedType.precision»,«sizedType.scale»)'''
+        }
+    }
+}
+
+def getMySQLConstraints(Column column) {
+    val constraints = newArrayList()
+    
+    for (constraint : column.constraints) {
+        if (constraint.notNull !== null) constraints.add('NOT NULL')
+        if (constraint.autoIncrement !== null) constraints.add('AUTO_INCREMENT')
+        if (constraint.^default !== null) {
+            val defaultValue = constraint.value
+            if (defaultValue instanceof String) {
+                constraints.add('''DEFAULT '«defaultValue»' ''')
+            } else {
+                constraints.add('''DEFAULT «defaultValue»''')
+            }
+        }
+    }
+    return constraints.join(' ')
+}
+
+def generateMySQLConstraint(TableConstraint constraint) '''
+    «IF constraint instanceof PrimaryKey»
+        PRIMARY KEY (`«constraint.column.name»`)
+    «ENDIF»
+    «IF constraint instanceof ForeignKey»
+        CONSTRAINT `FK_«(constraint.column.eContainer as Table).name»_«constraint.column.name»` 
+        FOREIGN KEY (`«constraint.column.name»`) 
+        REFERENCES `«constraint.table.name»` (`«constraint.refColumn.name»`)
+        «IF constraint.onDelete !== null»ON DELETE «constraint.onDelete.toString»«ENDIF»
+        «IF constraint.onUpdate !== null»ON UPDATE «constraint.onUpdate.toString»«ENDIF»
+    «ENDIF»
+    «IF constraint instanceof UniqueConstraint»
+        CONSTRAINT `UQ_«(constraint.column.eContainer as Table).name»_«constraint.column.name»` 
+        UNIQUE (`«constraint.column.name»`)
+    «ENDIF»
+'''
+
+def generateMySQLView(View view) '''
+    DROP VIEW IF EXISTS `«view.name»`;
+    CREATE«IF view.isMaterialized == YesNo.YES» MATERIALIZED«ENDIF» VIEW `«view.name»` AS «view.query»;
+'''
+
+
+def generateMySQLAlter(TableAlter alter) '''
+    ALTER TABLE `«alter.table.name»`
+    «FOR mod : alter.modifications SEPARATOR ','» 
+        «dispatch_generateMySQLTableModification(mod)»
+    «ENDFOR»;
+'''
+
+
+
+
+// Renaming a column
+def dispatch dispatch_generateMySQLTableModification(RenameColumnModification mod) '''
+    CHANGE COLUMN `«mod.oldName»` `«mod.newName»`
+'''
+def dispatch dispatch_generateMySQLTableModification(AddColumnModification mod) '''
+    ADD COLUMN `«mod.column.name»` «getMySQLDataType(mod.column)» «getMySQLConstraints(mod.column)»
+'''
+
+def dispatch dispatch_generateMySQLTableModification(DropColumnModification mod) '''
+    DROP COLUMN `«mod.name»`
+'''
+def dispatch dispatch_generateMySQLTableModification(ModifyColumnModification mod) '''
+    MODIFY COLUMN `«mod.column.name»` «getMySQLDataType(mod.column)» «getMySQLConstraints(mod.column)»
+'''
+
+
+// Utility function to generate constraint names dynamically
+def generateMySQLConstraintName(TableConstraint constraint) '''
+    «IF constraint instanceof PrimaryKey»
+        PK_«(constraint.column.eContainer as Table).name»
+    «ELSEIF constraint instanceof ForeignKey»
+        FK_«(constraint.column.eContainer as Table).name»_«constraint.column.name»
+    «ELSEIF constraint instanceof UniqueConstraint»
+        UQ_«(constraint.column.eContainer as Table).name»_«constraint.column.name»
+    «ENDIF»
+'''
+def generateMySQLDropCommand(DropCommand command) '''
+    «IF command instanceof DropTableCommand»
+        DROP TABLE «IF command.dropMode == DropMode.RESTRICT»IF EXISTS «ENDIF»
+        `«command.table.name»` «IF command.dropMode == DropMode.CASCADE»CASCADE«ENDIF»;
+    «ELSEIF command instanceof DropColumnCommand»
+        ALTER TABLE `«command.table.name»`
+        DROP COLUMN `«command.column.name»`;
+    «ENDIF»
+'''
+
+// postgres generation logic
+	
+	
+	def generatePostgreSQL(DatabaseSchema schema, IFileSystemAccess2 fsa) {
+    fsa.generateFile(schema.name + "_postgresql.sql", '''
+    DROP SCHEMA IF EXISTS "«schema.name»" CASCADE;
+    CREATE SCHEMA "«schema.name»";
+    SET search_path TO "«schema.name»";
+    
+    «FOR table : schema.elements.filter(Table)»«generatePostgreSQLTable(table)»«ENDFOR»
+    «FOR view : schema.elements.filter(View)»«generatePostgreSQLView(view)»«ENDFOR»
+    «FOR sequence : schema.elements.filter(Sequence)»«generatePostgreSQLSequence(sequence)»«ENDFOR»
+    «FOR trigger : schema.elements.filter(Trigger)»«generatePostgreSQLTrigger(trigger)»«ENDFOR»
+    «FOR procedure : schema.elements.filter(StoredProcedure)»«generatePostgreSQLStoredProcedure(procedure)»«ENDFOR»
+     «FOR alter : schema.elements.filter(TableAlter)»«generatePostgreSQLAlter(alter)»«ENDFOR»
+    ''')
+}
+
+
+
+def generatePostgreSQLAlter(TableAlter alter) '''
+    -- Altering table «alter.table.name»
+    «FOR mod : alter.modifications SEPARATOR ';'»
+        ALTER TABLE "«alter.table.name»"
+        «dispatch_generatePostgreSQLTableModification(mod)»
+    «ENDFOR»;
+'''
+
+
+def generatePostgreSQLColumn(Column column) '''
+    "«column.name»" «getPostgreSQLDataType(column)» «getPostgreSQLConstraints(column)»
+'''
+
+def getPostgreSQLDataType(Column column) {
+    if (column.constraints.exists[autoIncrement !== null]) {
+        return 'SERIAL'
+    }
+    if (column.type instanceof SimpleType) {
+        switch((column.type as SimpleType).type) {
+            case 'INTEGER': 'INTEGER'
+            case 'BOOL': 'BOOLEAN'
+            case 'DATE': 'DATE'
+            case 'TIMESTAMP': 'TIMESTAMP'
+            case 'TEXT': 'TEXT'
+            default: 'VARCHAR(255)'
+        }
+    } else if (column.type instanceof SizedType) {
+        val sizedType = column.type as SizedType
+        switch(sizedType.type) {
+            case 'VARCHAR': '''VARCHAR(«sizedType.size»)'''
+            case 'DECIMAL': '''NUMERIC(«sizedType.precision»,«sizedType.scale»)'''
+        }
+    }
+}
+
+def getPostgreSQLConstraints(Column column) {
+    val constraints = newArrayList()
+    for (constraint : column.constraints) {
+        if (constraint.notNull !== null) constraints.add('NOT NULL')
+        if (constraint.^default !== null) {
+            if (constraint.value instanceof String) {
+                constraints.add('''DEFAULT '«constraint.value»' ''')
+            } else {
+                constraints.add('''DEFAULT «constraint.value»''')
+            }
+        }
+    }
+    return constraints.join(' ')
+}
+
+def generatePostgreSQLConstraint(TableConstraint constraint) '''
+    «IF constraint instanceof PrimaryKey»
+        CONSTRAINT "PK_«(constraint.column.eContainer as Table).name»" PRIMARY KEY ("«constraint.column.name»")
+    «ENDIF»
+    «IF constraint instanceof ForeignKey»
+        CONSTRAINT "FK_«(constraint.column.eContainer as Table).name»_«constraint.column.name»" 
+        FOREIGN KEY ("«constraint.column.name»") 
+        REFERENCES "«constraint.table.name»" ("«constraint.refColumn.name»")
+        «IF constraint.onDelete !== null»ON DELETE «constraint.onDelete»«ENDIF»
+        «IF constraint.onUpdate !== null»ON UPDATE «constraint.onUpdate»«ENDIF»
+    «ENDIF»
+    «IF constraint instanceof UniqueConstraint»
+        CONSTRAINT "UQ_«(constraint.column.eContainer as Table).name»_«constraint.column.name»" 
+        UNIQUE ("«constraint.column.name»")
+    «ENDIF»
+'''
+
+def generatePostgreSQLView(View view) '''
+    DROP VIEW IF EXISTS "«view.name»" CASCADE;
+    CREATE«IF view.isMaterialized == YesNo.YES» MATERIALIZED«ENDIF» VIEW "«view.name»" AS «view.query»;
+'''
+
+def generatePostgreSQLSequence(Sequence sequence) '''
+    CREATE SEQUENCE "«sequence.name»"
+    START WITH «sequence.start»
+    INCREMENT BY «sequence.increment»
+    «IF sequence.cycleEnabled == YesNo.YES»CYCLE«ENDIF»;
+'''
+
+def generatePostgreSQLTrigger(Trigger trigger) '''
+    CREATE OR REPLACE FUNCTION "«trigger.name»_function"()
+    RETURNS TRIGGER AS $$
+    BEGIN
+        «trigger.action»
+        RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+
+    DROP TRIGGER IF EXISTS "«trigger.name»" ON "«trigger.table.name»";
+    CREATE TRIGGER "«trigger.name»"
+    «trigger.timing» «trigger.event»
+    ON "«trigger.table.name»"
+    FOR EACH ROW
+    EXECUTE FUNCTION "«trigger.name»_function"();
+'''
+
+def generatePostgreSQLStoredProcedure(StoredProcedure procedure) '''
+    CREATE OR REPLACE PROCEDURE "«procedure.name»"(
+        «FOR param : procedure.parameters SEPARATOR ','»
+            «param.name» «param.type»
+        «ENDFOR»
+    )
+    LANGUAGE «procedure.language»
+    AS $$
+        «procedure.body»
+    $$;
+'''
+// Column modifications in PostgreSQL are slightly different from MySQL
+def dispatch dispatch_generatePostgreSQLTableModification(AddColumnModification mod) '''
+    ADD COLUMN "«mod.column.name»" «getPostgreSQLDataType(mod.column)» «getPostgreSQLConstraints(mod.column)»
+'''
+
+def dispatch dispatch_generatePostgreSQLTableModification(DropColumnModification mod) '''
+    DROP COLUMN "«mod.name»" CASCADE
+'''
+
+def dispatch dispatch_generatePostgreSQLTableModification(ModifyColumnModification mod) '''
+    -- PostgreSQL handles column modifications as separate commands
+    ALTER COLUMN "«mod.column.name»" TYPE «getPostgreSQLDataType(mod.column)»,
+    ALTER COLUMN "«mod.column.name»" «IF mod.column.constraints.exists[notNull !== null]»SET NOT NULL«ELSE»DROP NOT NULL«ENDIF»
+    «IF mod.column.constraints.exists[^default !== null]»,
+    ALTER COLUMN "«mod.column.name»" SET DEFAULT «mod.column.constraints.findFirst[^default !== null].value»
+    «ENDIF»
+'''
+
+def dispatch dispatch_generatePostgreSQLTableModification(RenameColumnModification mod) '''
+    RENAME COLUMN "«mod.oldName»" TO "«mod.newName»"
+'''
+def generatePostgreSQLTable(Table table) '''
+    DROP TABLE IF EXISTS "«table.name»" CASCADE;
+    CREATE TABLE "«table.name»" (
+        «FOR column : table.columns SEPARATOR ','»
+            «generatePostgreSQLColumn(column)»
+        «ENDFOR»«IF !table.constraints.empty»,
+            «FOR constraint : table.constraints SEPARATOR ','»
+                «generatePostgreSQLConstraint(constraint)»
+            «ENDFOR»
+        «ENDIF»
+    );
+'''
+
+// Oracle logic 
+	
+	
+	def generateOracle(DatabaseSchema schema, IFileSystemAccess2 fsa) {
+   fsa.generateFile(schema.name + "_oracle.sql", '''
+   ALTER SESSION SET "_ORACLE_SCRIPT"=true;
+   
+   «FOR table : schema.elements.filter(Table)»
+       «generateOracleTable(table)»
+   «ENDFOR»
+   «FOR view : schema.elements.filter(View)»
+       «generateOracleView(view)»
+   «ENDFOR»
+   «FOR trigger : schema.elements.filter(Trigger)»
+       «generateOracleTrigger(trigger)»
+   «ENDFOR»
+   «FOR procedure : schema.elements.filter(StoredProcedure)»
+       «generateOracleProcedure(procedure)»
+   «ENDFOR»
+   «FOR alter : schema.elements.filter(TableAlter)»
+   	   «generateOracleAlter(alter)»
+   «ENDFOR»
+   ''')
+}
+
+
+def generateOracleTable(Table table) '''
+   DROP TABLE "«table.name»" CASCADE CONSTRAINTS;
+   CREATE TABLE "«table.name»" (
+       «FOR column : table.columns SEPARATOR ','»
+           "«column.name»" «getOracleDataType(column)» «getOracleConstraints(column)»
+       «ENDFOR»
+       «IF !table.constraints.empty»,
+           «FOR constraint : table.constraints SEPARATOR ','»
+               «generateOracleConstraint(constraint)»
+           «ENDFOR»
+       «ENDIF»
+   );
+   «generateOracleSequences(table)»
+'''
+
+def generateOracleAlter(TableAlter alter) '''
+    -- Modifying table «alter.table.name»
+    «FOR mod : alter.modifications SEPARATOR ';'»
+        ALTER TABLE "«alter.table.name»"
+        «dispatch_generateOracleTableModification(mod)»
+    «ENDFOR»;
+'''
+// Oracle handles column additions with parentheses syntax
+def dispatch dispatch_generateOracleTableModification(AddColumnModification mod) '''
+    ADD ("«mod.column.name»" «getOracleDataType(mod.column)» «getOracleConstraints(mod.column)»)
+'''
+// Oracle's DROP COLUMN syntax - no need for CASCADE by default
+def dispatch dispatch_generateOracleTableModification(DropColumnModification mod) '''
+    DROP COLUMN "«mod.name»"
+'''
+
+// Oracle's MODIFY syntax allows multiple column attributes to be modified at once
+def dispatch dispatch_generateOracleTableModification(ModifyColumnModification mod) '''
+    MODIFY ("«mod.column.name»" «getOracleDataType(mod.column)» «getOracleConstraints(mod.column)»)
+'''
+
+// Oracle's RENAME COLUMN syntax
+def dispatch dispatch_generateOracleTableModification(RenameColumnModification mod) '''
+    RENAME COLUMN "«mod.oldName»" TO "«mod.newName»"
+'''
+def getOracleDataType(Column column) {
+   if (column.type instanceof SimpleType) {
+       switch((column.type as SimpleType).type) {
+           case 'INTEGER': 'NUMBER(10)'
+           case 'BOOL': 'NUMBER(1)'
+           case 'DATE': 'DATE'
+           case 'TIMESTAMP': 'TIMESTAMP'
+           case 'TEXT': 'CLOB'
+           default: 'VARCHAR2(255)'
+       }
+   } else if (column.type instanceof SizedType) {
+       val sizedType = column.type as SizedType
+       switch(sizedType.type) {
+           case 'VARCHAR': '''VARCHAR2(«sizedType.size»)'''
+           case 'DECIMAL': '''NUMBER(«sizedType.precision», «sizedType.scale»)'''
+       }
+   }
+}
+
+def getOracleConstraints(Column column) {
+   val constraints = newArrayList()
+   for (constraint : column.constraints) {
+       if (constraint.notNull !== null) constraints.add('NOT NULL')
+       if (constraint.^default !== null) {
+           if (constraint.value instanceof String) {
+               constraints.add('''DEFAULT '«constraint.value»' ''')
+           } else {
+               constraints.add('''DEFAULT «constraint.value»''')
+           }
+       }
+   }
+   return constraints.join(' ')
+}
+
+def generateOracleConstraint(TableConstraint constraint) '''
+   «IF constraint instanceof PrimaryKey»
+       CONSTRAINT "PK_«(constraint.column.eContainer as Table).name»" PRIMARY KEY ("«constraint.column.name»")
+   «ENDIF»
+   «IF constraint instanceof ForeignKey»
+       CONSTRAINT "FK_«(constraint.column.eContainer as Table).name»_«constraint.column.name»" 
+       FOREIGN KEY ("«constraint.column.name»")
+       REFERENCES "«constraint.table.name»" ("«constraint.refColumn.name»")
+       «IF constraint.onDelete !== null»ON DELETE «constraint.onDelete»«ENDIF»
+   «ENDIF»
+   «IF constraint instanceof UniqueConstraint»
+       CONSTRAINT "UQ_«(constraint.column.eContainer as Table).name»_«constraint.column.name»" 
+       UNIQUE ("«constraint.column.name»")
+   «ENDIF»
+'''
+
+def generateOracleSequences(Table table) '''
+   «FOR column : table.columns»
+       «IF column.constraints.exists[autoIncrement !== null]»
+           CREATE SEQUENCE "SEQ_«table.name»_«column.name»"
+           START WITH 1
+           INCREMENT BY 1
+           NOCACHE
+           NOCYCLE;
+
+           CREATE OR REPLACE TRIGGER "TRG_«table.name»_«column.name»"
+           BEFORE INSERT ON "«table.name»"
+           FOR EACH ROW
+           BEGIN
+               IF :NEW."«column.name»" IS NULL THEN
+                   :NEW."«column.name»" := "SEQ_«table.name»_«column.name»".NEXTVAL;
+               END IF;
+           END;
+           /
+       «ENDIF»
+   «ENDFOR»
+'''
+
+def generateOracleView(View view) '''
+   DROP VIEW "«view.name»";
+   CREATE«IF view.isMaterialized == YesNo.YES» MATERIALIZED«ENDIF» VIEW "«view.name»" AS
+   «view.query»;
+'''
+
+def generateOracleTrigger(Trigger trigger) '''
+   CREATE OR REPLACE TRIGGER "«trigger.name»"
+   «trigger.timing» «trigger.event» ON "«trigger.table.name»"
+   FOR EACH ROW
+   BEGIN
+       «trigger.action»
+   END;
+   /
+'''
+
+def generateOracleProcedure(StoredProcedure procedure) '''
+   CREATE OR REPLACE PROCEDURE "«procedure.name»"(
+       «FOR param : procedure.parameters SEPARATOR ','»
+           «param.name» IN «param.type»
+       «ENDFOR»
+   ) AS
+   BEGIN
+       «procedure.body»
+   END;
+   /
+'''
+ 
+	
+	
+	// generate the documentation file
+    def generateDocs(DatabaseSchema schema, IFileSystemAccess2 fsa) {
+        fsa.generateFile(schema.name + "_documentation.md", '''
+            # Database Schema Documentation: «schema.name»
+            
+            ## Tables
+            «FOR table : schema.elements.filter(Table)»
+                ### «table.name»
+                - Columns:
+                «FOR column : table.columns»
+                    - «column.name» : «column.getType()»
+                «ENDFOR»
+                
+                
+            «ENDFOR»
+            - Triggers:
+            «FOR trigger : schema.elements.filter(Trigger)»		
+            	- trigger: «trigger.table.getName()»
+            	
+            «ENDFOR»
+        ''')
+    }
+}
+
+ class PrimaryKeyNamingStrategy {
+    // Track used primary key constraint names
+   Set<String> usedPrimaryKeyNames = new HashSet();
+    
+    def String generateUniquePrimaryKeyName(Table table) {
+        var baseName = "PK_" + table.name
+        var uniqueName = baseName
+        var counter = 1
+        // Ensure uniqueness
+        while (usedPrimaryKeyNames.contains(uniqueName)) {
+            uniqueName = baseName + '_' + counter
+            counter++
+        }
+        
+        usedPrimaryKeyNames.add(uniqueName)
+        return uniqueName
+    }
+}

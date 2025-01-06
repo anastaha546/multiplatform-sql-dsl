@@ -1,0 +1,138 @@
+package org.xtext.example.dbschema.generator
+
+import org.eclipse.emf.ecore.resource.Resource
+import org.eclipse.xtext.generator.AbstractGenerator
+import org.eclipse.xtext.generator.IFileSystemAccess2
+import org.eclipse.xtext.generator.IGeneratorContext
+import org.xtext.example.dbschema.dbschema.*
+import java.util.ArrayList
+
+
+package org.xtext.example.dbschema.generator
+
+import org.eclipse.xtext.generator.IFileSystemAccess2
+import org.xtext.example.dbschema.dbschema.*
+
+class SchemaVisualizationGenerator {
+    DatabaseSchema schema
+    IFileSystemAccess2 fsa
+    
+    new(DatabaseSchema schema, IFileSystemAccess2 fsa) {
+        this.schema = schema
+        this.fsa = fsa
+    }
+    
+    def void generateVisualization() {
+        // Generate Mermaid diagram
+        fsa.generateFile(schema.name + "_diagram.mmd", generateMermaidDiagram())
+    }
+    
+    def private generateMermaidDiagram() '''
+        erDiagram
+            %% Configuration
+            «generateDirectionConfig»
+            
+            %% Tables
+            «FOR table : schema.elements.filter(Table)»
+                «generateTableDefinition(table)»
+            «ENDFOR»
+            
+            %% Relationships
+            «FOR table : schema.elements.filter(Table)»
+                «generateTableRelationships(table)»
+            «ENDFOR»
+    '''
+    
+    def private generateDirectionConfig() '''
+        %% direction «IF schema.visualization?.layout !== null»«schema.visualization.layout»«ELSE»TB«ENDIF»
+    '''
+    
+    def private generateTableDefinition(Table table) '''
+        «table.name» {
+            «FOR column : table.columns»
+                «generateColumnDefinition(column)»
+            «ENDFOR»
+        }
+    '''
+    
+    def private generateColumnDefinition(Column column) '''
+        «IF schema.visualization === null || schema.visualization.showDataTypes»«getERDDataType(column)» «ENDIF»«column.name»«getColumnAttributes(column)»
+    '''
+    
+    def private getColumnAttributes(Column column) {
+        val attributes = newArrayList
+        
+        // Check for primary key
+        if (column.constraints.exists[it instanceof PrimaryKey]) {
+            attributes.add("PK")
+        }
+        
+        // Check for foreign key
+        if (column.constraints.exists[it instanceof ForeignKey]) {
+            attributes.add("FK")
+        }
+        
+        // Check for not null
+        if (column.constraints.exists[notNull !== null]) {
+            attributes.add("NOT_NULL")
+        }
+        
+        // Check for auto increment
+        if (column.constraints.exists[autoIncrement !== null]) {
+            attributes.add("AUTO_INCREMENT")
+        }
+        
+        if (!attributes.empty) 
+            " " + attributes.join(" ")
+        else 
+            ""
+    }
+    
+    def private generateTableRelationships(Table table) '''
+        «IF schema.visualization === null || schema.visualization.showRelationships»
+            «FOR constraint : table.constraints.filter(ForeignKey)»
+                «table.name» }|--|| «constraint.table.name» : "«generateRelationshipLabel(constraint)»"
+            «ENDFOR»
+        «ENDIF»
+    '''
+    
+    def private generateRelationshipLabel(ForeignKey fk) {
+        val label = new StringBuilder(fk.column.name)
+        
+        if (fk.onDelete !== null) {
+            label.append(" (ON DELETE ").append(fk.onDelete).append(")")
+        }
+        if (fk.onUpdate !== null) {
+            label.append(" (ON UPDATE ").append(fk.onUpdate).append(")")
+        }
+        
+        label.toString
+    }
+    
+    def private getERDDataType(Column column) {
+        switch (column.type) {
+            case column.type instanceof SimpleType: mapSimpleType(column.type as SimpleType)
+            case column.type instanceof SizedType: mapSizedType(column.type as SizedType)
+            default: "unknown"
+        }
+    }
+    
+    def private mapSimpleType(SimpleType type) {
+        switch (type.type) {
+            case 'INTEGER': 'int'
+            case 'BOOL': 'bool'
+            case 'DATE': 'date'
+            case 'TIMESTAMP': 'timestamp'
+            case 'TEXT': 'string'
+            default: 'string'
+        }
+    }
+    
+    def private mapSizedType(SizedType type) {
+        switch (type.type) {
+            case 'VARCHAR': 'string'
+            case 'DECIMAL': 'decimal'
+            default: 'string'
+        }
+    }
+}

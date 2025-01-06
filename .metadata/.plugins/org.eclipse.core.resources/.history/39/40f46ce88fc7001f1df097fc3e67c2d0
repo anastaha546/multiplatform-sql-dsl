@@ -1,0 +1,173 @@
+grammar org.xtext.example.dbschema.DBSchemaGen with org.eclipse.xtext.common.Terminals
+
+generate dbschema "http://www.xtext.org/example/dbschema/DBSchemaGen"
+
+DatabaseSchema:
+    'schema' name=ID
+    config=DatabaseConfig?
+    (elements+=SchemaElement)*;
+
+DatabaseConfig:
+    'config' '{'
+        'target' target=DatabaseType
+        ('charset' charset=STRING)?
+        ('version' version=STRING)?
+        'database' database=DatabaseInfo
+    '}';
+
+DatabaseInfo:
+    '{'
+        'name' name=STRING
+        'host' host=STRING
+        'port' port=INT
+        'username' username=STRING
+        'password' password=STRING
+    '}';
+
+SchemaElement:
+    Table | View | Sequence | Index | Trigger | StoredProcedure | AlterCommand;
+
+Table:
+    'table' name=ID '{'
+        columns+=Column*
+        (constraints+=TableConstraint)*
+    '}';
+
+Column:
+    name=ID ':' type=DataType 
+    (constraints+=ColumnConstraint)*;
+
+DataType:
+    SimpleType | SizedType;
+
+SimpleType:
+    type=('INTEGER' | 'BOOL' | 'DATE' | 'TIMESTAMP' | 'TEXT');
+
+SizedType:
+    type='VARCHAR' '(' size=INT ')' |
+    type='DECIMAL' '(' precision=INT ',' scale=INT ')';
+
+TableConstraint:
+    PrimaryKey | ForeignKey | UniqueConstraint;
+
+PrimaryKey:
+    'primary_key' '(' column=[Column] ')';
+
+ForeignKey:
+    'foreign_key' '(' column=[Column] ')'
+    'references' table=[Table] '(' refColumn=[Column] ')'
+    ('on_delete' onDelete=ReferentialAction)?
+    ('on_update' onUpdate=ReferentialAction)?;
+
+UniqueConstraint:
+    'unique' '(' column=[Column] ')';
+ColumnConstraint:
+    NotNull='not_null' |
+    AutoIncrement='auto_increment' |
+    Default='default' value=STRING;
+
+View:
+    'view' name=ID '{'
+        'select' query=STRING
+        ('materialized' isMaterialized=YesNo)?
+    '}';
+
+Sequence:
+    'sequence' name=ID '{'
+        'start' start=INT
+        'increment' increment=INT
+        ('min_value' minValue=INT)?
+        ('max_value' maxValue=INT)?
+        ('cycle' cycleEnabled=YesNo)?
+    '}';
+
+Index:
+    'index' name=ID 'on' table=[Table] '{'
+        'columns' '(' columns+=[Column] (',' columns+=[Column])* ')'
+        ('type' type=IndexType)?
+    '}';
+Trigger:
+    'trigger' name=ID 'on' table=[Table] '{'
+        'event' event=TriggerEvent
+        'action' action=STRING
+        'timing' timing=TriggerTiming
+        ('function' function=STRING)?
+    '}';
+
+StoredProcedure:
+    'procedure' name=ID '{'
+        'parameters' '(' (parameters+=ProcedureParameter (',' parameters+=ProcedureParameter)*)? ')'
+        'returns' returnType=STRING
+        'language' language=STRING
+        'body' body=STRING
+    '}';
+
+ProcedureParameter:
+    name=ID type=STRING;
+
+enum TriggerEvent:
+    INSERT='INSERT' |
+    UPDATE='UPDATE' |
+    DELETE='DELETE';
+
+enum TriggerTiming:
+    BEFORE='BEFORE' |
+    AFTER='AFTER' |
+    INSTEAD_OF='INSTEAD OF';
+enum DatabaseType:
+    MYSQL='MySQL' |
+    POSTGRESQL='PostgreSQL' |
+    ORACLE='Oracle';
+
+enum ReferentialAction:
+    CASCADE='CASCADE' |
+    SET_NULL='SET NULL' |
+    RESTRICT='RESTRICT';
+
+enum IndexType:
+    BTREE='BTREE' |
+    HASH='HASH';
+
+enum YesNo:
+    YES='true' |
+    NO='false';
+// ALTER code
+
+
+AlterCommand:
+    TableAlter;
+
+TableAlter:
+    'alter' 'table' table=[Table] '{' 
+        (modifications+=TableModification)*
+    '}';
+
+TableModification:
+    AddColumn | DropColumn | ModifyColumn | RenameColumn | 
+    AddConstraint | DropConstraint | ModifyConstraint;
+
+AddColumn:
+    'add' 'column' column=Column;
+
+DropColumn:
+    'drop' 'column' name=ID;
+
+ModifyColumn:
+    'modify' 'column' column=Column;
+
+RenameColumn:
+    'rename' 'column' oldName=ID 'to' newName=ID;
+
+AddConstraint:
+    'add' constraint=TableConstraint;
+
+DropConstraint:
+    'drop' constraintType=ConstraintType name=ID;
+
+ModifyConstraint:
+    'modify' constraint=TableConstraint;
+
+enum ConstraintType:
+    PRIMARY_KEY='primary_key' |
+    FOREIGN_KEY='foreign_key' |
+    UNIQUE='unique';

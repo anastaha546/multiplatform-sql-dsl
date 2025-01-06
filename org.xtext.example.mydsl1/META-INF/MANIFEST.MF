@@ -1,0 +1,28 @@
+Manifest-Version: 1.0
+Automatic-Module-Name: org.xtext.example.mydsl1
+Bundle-ManifestVersion: 2
+Bundle-Name: org.xtext.example.mydsl1
+Bundle-Vendor: My Company
+Bundle-Version: 1.0.0.qualifier
+Bundle-SymbolicName: org.xtext.example.mydsl1; singleton:=true
+Bundle-ActivationPolicy: lazy
+Require-Bundle: org.eclipse.xtext,
+ org.eclipse.xtext.xbase,
+ org.eclipse.equinox.common;bundle-version="3.16.0",
+ org.eclipse.emf.ecore,
+ org.eclipse.xtext.xbase.lib;bundle-version="2.36.0",
+ org.eclipse.emf.common,
+ org.antlr.runtime;bundle-version="[3.2.0,3.2.1)"
+Bundle-RequiredExecutionEnvironment: JavaSE-21
+Export-Package: org.xtext.example.dbschema.parser.antlr,
+ org.xtext.example.dbschema.dbschema,
+ org.xtext.example.dbschema.serializer,
+ org.xtext.example.dbschema.parser.antlr.internal,
+ org.xtext.example.dbschema.validation,
+ org.xtext.example.dbschema.services,
+ org.xtext.example.dbschema.generator,
+ org.xtext.example.dbschema.dbschema.util,
+ org.xtext.example.dbschema,
+ org.xtext.example.dbschema.scoping,
+ org.xtext.example.dbschema.dbschema.impl
+Import-Package: org.apache.log4j
